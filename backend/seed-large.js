@@ -6,11 +6,22 @@ function fmtDate(date) {
 }
 
 async function main() {
+    // This script truncates tables. Only target the dedicated local demo database.
+    require('dotenv').config();
+    const { DB_USER, DB_PASSWORD, DEMO_PASSWORD, DB_HOST, DB_NAME, NODE_ENV } = process.env;
+    if (NODE_ENV === 'production' || process.env.RESET_LOCAL_DEMO !== 'true' ||
+        DB_NAME !== 'mednifi_demo' || !['localhost', '127.0.0.1'].includes(DB_HOST)) {
+        throw new Error('Reset restricted to local mednifi_demo. Set DB_HOST, DB_NAME and RESET_LOCAL_DEMO=true explicitly.');
+    }
+    if (!DB_USER || !DB_PASSWORD || !DEMO_PASSWORD || DEMO_PASSWORD.length < 16 || Buffer.byteLength(DEMO_PASSWORD) > 72) {
+        throw new Error('Set DB_USER, DB_PASSWORD and DEMO_PASSWORD (16+ characters, at most 72 bytes).');
+    }
     const connection = await mysql.createConnection({
-        host: 'localhost',
-        user: 'root',
-        password: 'yasql',
-        database: 'mednifi',
+        host: DB_HOST,
+        port: Number(process.env.DB_PORT) || 3306,
+        user: DB_USER,
+        password: DB_PASSWORD,
+        database: DB_NAME,
         multipleStatements: true
     });
 
@@ -33,7 +44,7 @@ async function main() {
     );
     const pharmacyId = pharmacyRes.insertId;
 
-    const passwordHash = await bcrypt.hash('pass1234', 10);
+    const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
     const users = [
         ['Ravi Owner', 'ravi@mednifi.com', 'owner'],
         ['Anita Pharmacist', 'anita@mednifi.com', 'staff'],
