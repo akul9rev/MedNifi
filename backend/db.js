@@ -5,9 +5,9 @@ require('dotenv').config();
 const dbConfig = {
     host: process.env.DB_HOST || 'localhost',
     port: Number(process.env.DB_PORT) || 3306,
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true, ...(process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA.replace(/\\n/g, '\n') } : {}) } : undefined,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0
@@ -18,6 +18,9 @@ const dbName = process.env.DB_NAME || 'mednifi';
 let pool;
 
 async function initDatabase() {
+    if (!dbConfig.user?.trim() || !dbConfig.password) {
+        throw new Error('Set DB_USER and DB_PASSWORD before starting MedNifi.');
+    }
     const bootstrapConn = await mysql.createConnection({
         host: dbConfig.host,    
         port: dbConfig.port,
@@ -141,8 +144,13 @@ async function initDatabase() {
     `);
 
     const [pharmacies] = await bootstrapConn.query('SELECT id FROM pharmacy LIMIT 1');
-    if (pharmacies.length === 0) {
-        const defaultPasswordHash = await bcrypt.hash('pass1234', 10);
+    if (pharmacies.length === 0 && process.env.NODE_ENV !== 'production' && process.env.SEED_DEMO_DATA === 'true') {
+        const demoPassword = process.env.DEMO_PASSWORD;
+        if (!demoPassword || demoPassword.length < 16 || Buffer.byteLength(demoPassword) > 72) {
+            await bootstrapConn.end();
+            throw new Error('Set DEMO_PASSWORD (16+ characters, at most 72 bytes) for local demo seeding.');
+        }
+        const defaultPasswordHash = await bcrypt.hash(demoPassword, 10);
 
         const [p1] = await bootstrapConn.query(
             'INSERT INTO pharmacy (name, address, city, phone) VALUES (?, ?, ?, ?)',
