@@ -5,8 +5,8 @@ require('dotenv').config();
 const dbConfig = {
     host: process.env.DB_HOST || 'localhost',
     port: Number(process.env.DB_PORT) || 3306,
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
     ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     waitForConnections: true,
     connectionLimit: 10,
@@ -18,6 +18,9 @@ const dbName = process.env.DB_NAME || 'mednifi';
 let pool;
 
 async function initDatabase() {
+    if (!dbConfig.user?.trim() || !dbConfig.password) {
+        throw new Error('Set DB_USER and DB_PASSWORD in the backend environment before starting MedNifi.');
+    }
     const bootstrapConn = await mysql.createConnection({
         host: dbConfig.host,    
         port: dbConfig.port,
