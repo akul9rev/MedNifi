@@ -2,12 +2,20 @@ const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 require('dotenv').config();
 
+const host = process.env.DB_HOST || 'localhost';
+const isTiDBCloud = host.toLowerCase().endsWith('.tidbcloud.com');
+const useTLS = isTiDBCloud || process.env.DB_SSL === 'true';
+
 const dbConfig = {
-    host: process.env.DB_HOST || 'localhost',
+    host,
     port: Number(process.env.DB_PORT) || 3306,
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true, ...(process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA.replace(/\\n/g, '\n') } : {}) } : undefined,
+    ssl: useTLS ? {
+        rejectUnauthorized: true,
+        verifyIdentity: true,
+        ...(!isTiDBCloud && process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA.replace(/\\n/g, '\n') } : {})
+    } : undefined,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0
