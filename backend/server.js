@@ -45,14 +45,16 @@ app.use((req, res, next) => {
   next();
 });
 
-// Serve static files from the parent directory
-for (const filename of ["exp.html", "pexels-olena-2429655-4058750.jpg"]) {
-  app.get("/" + filename, (_req, res) => res.sendFile(path.join(__dirname, "..", filename)));
-}
-
-// Make the main app available at the root URL.
-app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "..", "exp.html"));
+// Serve only these exact public paths, including the homepage alias.
+const publicFiles = new Map([
+  ["/", "exp.html"],
+  ["/exp.html", "exp.html"],
+  ["/pexels-olena-2429655-4058750.jpg", "pexels-olena-2429655-4058750.jpg"],
+]);
+app.get([...publicFiles.keys()], limitRequests, (req, res) => {
+  const file = publicFiles.get(req.path);
+  if (!file) return res.sendStatus(404);
+  return res.sendFile(path.join(__dirname, "..", file));
 });
 
 // Health Check
