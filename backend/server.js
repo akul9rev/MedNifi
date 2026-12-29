@@ -46,15 +46,16 @@ app.use((req, res, next) => {
 });
 
 // Serve only these exact public paths, including the homepage alias.
-const publicFiles = new Map([
-  ["/", "exp.html"],
-  ["/exp.html", "exp.html"],
-  ["/pexels-olena-2429655-4058750.jpg", "pexels-olena-2429655-4058750.jpg"],
-]);
-app.get([...publicFiles.keys()], limitRequests, (req, res) => {
-  const file = publicFiles.get(req.path);
-  if (!file) return res.sendStatus(404);
-  return res.sendFile(path.join(__dirname, "..", file));
+const publicPaths = new Set(["/", "/exp.html", "/pexels-olena-2429655-4058750.jpg"]);
+const servePublicAsset = express.static(path.join(__dirname, ".."), {
+  index: "exp.html",
+  redirect: false,
+  dotfiles: "deny",
+  fallthrough: false,
+});
+app.use((req, res, next) => {
+  if (!publicPaths.has(req.path) || !["GET", "HEAD"].includes(req.method)) return next();
+  return limitRequests(req, res, () => servePublicAsset(req, res, next));
 });
 
 // Health Check
