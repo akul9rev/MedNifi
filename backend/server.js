@@ -10,11 +10,22 @@ const path = require("path");
 
 app.use(cors());
 // Per-process limits. Configure Express trust proxy only for verified ingress hops.
+const { isIP } = require('node:net');
+function rateLimitAddress(req) {
+  // Render appends the visitor address. Ignore earlier entries and leave Express trust settings unchanged.
+  if (process.env.RENDER_SERVICE_TYPE === 'web' && process.env.RENDER_EXTERNAL_HOSTNAME) {
+    const forwarded = req.get('X-Forwarded-For');
+    const client = forwarded && forwarded.slice(forwarded.lastIndexOf(',') + 1).trim();
+    if (client && isIP(client)) return client;
+  }
+  return req.ip || req.socket.remoteAddress;
+}
+
 function limitRequests(req, res, next) {
   if (req.method === 'OPTIONS' || req.path === '/health') return next();
   const now = Date.now();
   const sensitive = /(?:^|\/)(?:login|register|signup|signin|forgot-password|reset-password)\/?$/i.test(req.path);
-  const key = (sensitive ? 'auth:' : 'api:') + (req.ip || req.socket.remoteAddress);
+  const key = (sensitive ? 'auth:' : 'api:') + rateLimitAddress(req);
   const store = requestWindows;
   if (now >= sweepAt) {
     for (const [id, entry] of store) if (entry.until <= now) store.delete(id);
