@@ -9,18 +9,64 @@ const app = express();
 const path = require("path");
 
 app.use(cors());
+// Per-process limits. Configure Express trust proxy only for verified ingress hops.
+const { isIP } = require('node:net');
+function rateLimitAddress(req) {
+  // Render appends the visitor address. Ignore earlier entries and leave Express trust settings unchanged.
+  if (process.env.RENDER_SERVICE_TYPE === 'web' && process.env.RENDER_EXTERNAL_HOSTNAME) {
+    const forwarded = req.get('X-Forwarded-For');
+    const client = forwarded && forwarded.slice(forwarded.lastIndexOf(',') + 1).trim();
+    if (client && isIP(client)) return client;
+  }
+  return req.ip || req.socket.remoteAddress;
+}
+
+function limitRequests(req, res, next) {
+  if (req.method === 'OPTIONS' || req.path === '/health') return next();
+  const now = Date.now();
+  const sensitive = /(?:^|\/)(?:login|register|signup|signin|forgot-password|reset-password)\/?$/i.test(req.path);
+  const key = (sensitive ? 'auth:' : 'api:') + rateLimitAddress(req);
+  const store = requestWindows;
+  if (now >= sweepAt) {
+    for (const [id, entry] of store) if (entry.until <= now) store.delete(id);
+    sweepAt = now + 10000;
+  }
+  let row = store.get(key);
+  if (!row || row.until <= now) {
+    if (!row && store.size >= 20000) {
+      return res.status(429).set('Retry-After', '10').json({ error: 'Please retry later.' });
+    }
+    row = { used: 0, until: now + 60000 };
+    store.set(key, row);
+  }
+  if (++row.used > (sensitive ? 15 : 240)) {
+    return res.status(429).set('Retry-After', String(Math.ceil((row.until - now) / 1000)))
+      .json({ error: 'Too many requests. Please retry later.' });
+  }
+  return next();
+}
+const requestWindows = new Map();
+let sweepAt = 0;
+app.disable('x-powered-by');
+app.use('/api', limitRequests);
+
 app.use(express.json());
 app.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
 
-// Serve static files from the parent directory
-app.use(express.static(path.join(__dirname, "..")));
-
-// Make the main app available at the root URL.
-app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "..", "exp.html"));
+// Serve only these exact public paths, including the homepage alias.
+const publicPaths = new Set(["/", "/exp.html", "/pexels-olena-2429655-4058750.jpg"]);
+const servePublicAsset = express.static(path.join(__dirname, ".."), {
+  index: "exp.html",
+  redirect: false,
+  dotfiles: "deny",
+  fallthrough: false,
+});
+app.use((req, res, next) => {
+  if (!publicPaths.has(req.path) || !["GET", "HEAD"].includes(req.method)) return next();
+  return limitRequests(req, res, () => servePublicAsset(req, res, next));
 });
 
 // Health Check
