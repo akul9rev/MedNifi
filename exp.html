@@ -4702,35 +4702,45 @@
           return;
         }
 
-        container.innerHTML = meds
-          .map((m) => {
-            const exp = new Date(m.expiry_date);
-            const now = new Date();
-            const diffDays = Math.ceil((exp - now) / (1000 * 60 * 60 * 24));
-            const safeName = String(m.name || "").replace(/'/g, "\\'");
-
-            let expClass = "exp-ok";
-            if (diffDays <= 0) expClass = "exp-bad";
-            else if (diffDays <= 30) expClass = "exp-soon";
-
-            return `
-      <div class="bv-row">
-        <span class="bv-med">${m.name}</span>
-        <span class="bv-batch">${m.batch_number}</span>
-        <span class="bv-qty">${m.stock_quantity.toLocaleString()}</span>
-        <span class="bv-pill ${expClass}">${exp.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "2-digit" })}</span>
-        <span class="sell-actions">
-          <label class="sell-count" for="sellQty-${m.id}">
-            <span>Qty</span>
-            <input type="number" min="1" max="${m.stock_quantity}" value="1" class="sell-qty-input" id="sellQty-${m.id}" aria-label="Sell quantity for ${m.name}">
-          </label>
-          <button onclick="sellMed(${m.id})" class="btn-sell">Sell</button>
-          <button onclick="deleteMed(${m.id}, '${safeName}')" class="btn-delete">Delete</button>
-        </span>
-      </div>
-    `;
-          })
-          .join("");
+        const rows = document.createDocumentFragment();
+        for (const m of meds) {
+          const exp = new Date(m.expiry_date);
+          const diffDays = Math.ceil((exp - Date.now()) / 86400000);
+          const name = String(m.name ?? "");
+          const row = document.createElement("div");
+          row.className = "bv-row";
+          row.innerHTML = `
+            <span class="bv-med"></span>
+            <span class="bv-batch"></span>
+            <span class="bv-qty"></span>
+            <span class="bv-pill"></span>
+            <span class="sell-actions">
+              <label class="sell-count">
+                <span>Qty</span>
+                <input type="number" min="1" value="1" class="sell-qty-input">
+              </label>
+              <button type="button" class="btn-sell">Sell</button>
+              <button type="button" class="btn-delete">Delete</button>
+            </span>
+          `;
+          row.querySelector(".bv-med").textContent = name;
+          row.querySelector(".bv-batch").textContent = m.batch_number ?? "";
+          row.querySelector(".bv-qty").textContent = m.stock_quantity.toLocaleString();
+          const pill = row.querySelector(".bv-pill");
+          pill.classList.add(diffDays <= 0 ? "exp-bad" : diffDays <= 30 ? "exp-soon" : "exp-ok");
+          pill.textContent = exp.toLocaleDateString(undefined, {
+            day: "2-digit", month: "short", year: "2-digit",
+          });
+          const qty = row.querySelector(".sell-qty-input");
+          qty.id = "sellQty-" + m.id;
+          qty.max = String(m.stock_quantity);
+          qty.setAttribute("aria-label", "Sell quantity for " + name);
+          row.querySelector(".sell-count").htmlFor = qty.id;
+          row.querySelector(".btn-sell").addEventListener("click", () => window.sellMed(m.id));
+          row.querySelector(".btn-delete").addEventListener("click", () => window.deleteMed(m.id, name));
+          rows.appendChild(row);
+        }
+        container.replaceChildren(rows);
         container.scrollTop = 0;
       }
 
