@@ -5,6 +5,7 @@ const jwt = require("jsonwebtoken");
 const db = require("./db");
 require("dotenv").config();
 
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const app = express();
 const path = require("path");
 
@@ -48,6 +49,12 @@ function limitRequests(req, res, next) {
 const requestWindows = new Map();
 let sweepAt = 0;
 app.disable('x-powered-by');
+// Bound database traffic separately from the shared ingress budget.
+const databaseLimit = rateLimit({
+  windowMs: 60_000, limit: 120, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: req => ipKeyGenerator(rateLimitAddress(req)),
+  message: { error: 'Too many requests. Retry in a minute.' },
+});
 app.use('/api', limitRequests);
 
 app.use(express.json());
@@ -202,7 +209,7 @@ app.post("/api/login", async (req, res) => {
 // --- MEDICINE ROUTES ---
 
 // Add Medicine
-app.post("/api/medicines", authenticateToken, async (req, res) => {
+app.post("/api/medicines", databaseLimit, authenticateToken, async (req, res) => {
   console.log("Adding medicine:", req.body);
   const connection = await db.getConnection();
   try {
@@ -270,7 +277,7 @@ app.post("/api/medicines", authenticateToken, async (req, res) => {
 });
 
 // Get All Medicines for User
-app.get("/api/medicines", authenticateToken, async (req, res) => {
+app.get("/api/medicines", databaseLimit, authenticateToken, async (req, res) => {
   try {
     const [medicines] = await db.query(
       `SELECT
@@ -294,7 +301,7 @@ app.get("/api/medicines", authenticateToken, async (req, res) => {
 });
 
 // Sell/Remove Medicine (Records as Sale)
-app.post("/api/medicines/sell", authenticateToken, async (req, res) => {
+app.post("/api/medicines/sell", databaseLimit, authenticateToken, async (req, res) => {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -353,7 +360,7 @@ app.post("/api/medicines/sell", authenticateToken, async (req, res) => {
 });
 
 // Delete Medicine Batch
-app.delete("/api/medicines/:stockId", authenticateToken, async (req, res) => {
+app.delete("/api/medicines/:stockId", databaseLimit, authenticateToken, async (req, res) => {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -400,7 +407,7 @@ app.delete("/api/medicines/:stockId", authenticateToken, async (req, res) => {
 
 // --- ANALYTICS ROUTES ---
 
-app.get("/api/analytics", authenticateToken, async (req, res) => {
+app.get("/api/analytics", databaseLimit, authenticateToken, async (req, res) => {
   try {
     // Total Revenue
     const [revenue] = await db.query(
